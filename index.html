@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Касса магазина</title>
+<meta name="claude:search" content="Демо кассовой программы для магазина одежды на телефоне и компьютере с общими продажами. Сканирование бирки, чек PDF, вход по имени и паролю, пересчёт кассы в начале дня, список продаж, итоги по наличным и картам, поиск по складу.">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14212e;--mute:#5b6875;--line:#d5dce2;--tag:#ff5a1f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a24;--card:#1a2734;--ink:#eef3f7;--mute:#9fadba;--line:#334354;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a24;--card:#1a2734;--ink:#eef3f7;--mute:#9fadba;--line:#334354;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+[hidden]{display:none!important}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+.main{background:var(--ink);color:var(--bg);font-weight:700}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 10px}
+#login{max-width:340px;margin:12vh auto;padding:20px;display:grid;gap:10px}
+#app{padding:16px 24px}
+header,.stats{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{flex:1}
+.stats{margin:16px 0}.stats div{flex:1;min-width:150px;background:var(--card);padding:12px 16px;border-top:4px solid var(--tag)}
+.stats b{display:block;font-size:24px}
+#paper{position:fixed;left:-9999px;top:0;width:700px;background:#fff;color:#111;padding:16px;font-size:12px}#paper td,#paper th{border:1px solid #555}#paper h3{display:flex;justify-content:space-between}.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}input{max-width:100%}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}
+section{background:var(--card);padding:16px;overflow-x:auto;margin-bottom:16px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+#coins{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}#coins label{display:grid;font-size:13px;color:var(--mute)}#coins input{width:76px}
+p{color:var(--mute);margin:8px 0}
+#nav{display:none}
+body.phone #app{padding:12px 12px 100px}
+body.phone section:not(.on),body.phone .stats:not(.on){display:none}
+body.phone .cols{display:block}
+body.phone .stats div{min-width:40%}
+body.phone thead{display:none}body.phone table,body.phone tbody,body.phone tr{display:block}
+body.phone tr{padding:10px 0;border-bottom:1px solid var(--line)}body.phone td{display:inline-block;border:0;padding:2px 10px 2px 0}
+body.phone #nav{display:flex;position:fixed;bottom:0;left:0;right:0;gap:6px;background:var(--card);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+body.phone #nav button{flex:1;padding:12px 4px}body.phone #nav [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+body.phone #scan,body.phone #payCard,body.phone #payCash{width:100%;padding:16px;font-size:17px}
+body.adm #app>:not(header):not(#admin){display:none!important}
+#admin>div{background:var(--card);padding:16px;margin-top:16px;overflow-x:auto}
+</style>
+</head>
+<body>
+<div id="login">
+<h1>Касса Cipo &amp; Baxx, демо</h1>
+<input id="name" placeholder="Имя" autocomplete="off">
+<input id="pass" type="password" placeholder="Пароль">
+<button class="main" id="enter">Войти</button>
+<p id="err">При первом входе этот пароль запомнится за вашим именем. Не используйте настоящий пароль: это демо без серьёзной защиты.</p>
+</div>
+<div id="app" hidden>
+<header><h1 id="hello"></h1><span id="date"></span><button id="out">Выйти</button></header>
+<div class="stats">
+<div>Мои вещи за день<b id="mine"></b></div>
+<div>Мои продажи<b id="mySum"></b></div>
+<div>Карты (все)<b id="card"></b></div>
+<div>Наличные продажи (все)<b id="cashS"></b></div>
+<div>Должно быть в кассе<b id="drawer"></b></div>
+</div>
+<section><h2>Касса в начале дня</h2><div id="coins"></div><button class="main" id="saveOpen">Сохранить пересчёт</button> <span id="openInfo" role="status"></span></section>
+<section><h2>Корзина</h2>
+<div class="row"><label><button id="scan">Сканировать бирку (ИИ)</button><input id="file" type="file" accept="image/*" capture="environment" hidden></label></div>
+<p id="msg" role="status"></p><div id="found" class="row"></div><div id="cart"></div>
+<details><summary>Покупатель для счёта</summary><div class="row"><input id="bn" placeholder="Firma nimi / имя"><input id="br" placeholder="Reg.kood"><input id="ba" placeholder="Aadress"><input id="bc" placeholder="Telefon / e-post"></div></details>
+<div class="row"><input id="got" inputmode="decimal" placeholder="Получено наличными, €"><b id="change"></b></div>
+<div class="row"><button class="main" id="payCard">Оплачено картой</button><button class="main" id="payCash">Оплачено наличными</button></div></section>
+<div class="cols">
+<section><h2>Склад</h2><input id="q" type="search" placeholder="Модель, цвет, размер, бренд" style="width:100%">
+<table><thead><tr><th>Товар</th><th>Цвет</th><th>Размер</th><th>Цена</th><th>Остаток</th><th></th></tr></thead><tbody id="stock"></tbody></table></section>
+<section><h2>Продажи за сегодня</h2><table><thead><tr><th>Время</th><th>Кто / откуда</th><th>Товары</th><th>Оплата</th><th>Сумма</th><th></th></tr></thead><tbody id="sales"></tbody></table></section>
+</div>
+</div>
+<div id="paper"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const eur=c=>(c/100).toFixed(2).replace('.',',')+' €';
+const mem={};
+const load=(k,d)=>{try{const v=localStorage.getItem('pc:'+k);if(v)return JSON.parse(v)}catch(e){}return mem[k]??d};
+const save=(k,v)=>{mem[k]=v;try{localStorage.setItem('pc:'+k,JSON.stringify(v))}catch(e){}};
+const G='Geographical Norway',C='Canadian Peak';
+const items=[['wa',C,'Washingtoneak','Navy','S',8995,1],['ab',C,'Abatoreak','Black','2XL',9995,1],['ar',G,'Aroma Lady Long','Navy','M',9995,1],['ap',G,'April','Burgundy','2XL',9995,1],
+...[['S',1],['M',2],['L',3],['XL',3],['2XL',2],['3XL',1]].map(([s,n])=>['ai'+s,G,'Aimable','Light Khaki',s,12995,n])];
+const coins=[100,50,20,10,5,2,1,.5,.2,.1,.05,.02,.01];
+const pad=n=>String(n).padStart(2,'0');
+const day=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const device=/Android|iPhone|iPad/i.test(navigator.userAgent)?'Телефон':'Компьютер';
+const codes={wa:'3664138617997',ab:'3664138562037',ar:'3543116792515',ap:'3543116904215'};
+let user='',db=null,sample=null,downloads=null,sales=null,open=null,cart=[],busy=false;
+window.claude?.use('sample').then(x=>sample=x);
+window.claude?.use('downloads').then(x=>downloads=x);
+const fail=()=>{$('msg').textContent='Нет связи с общей базой или нет прав на запись.'};
+(window.claude?.use('db')??Promise.resolve(null)).then(x=>{
+ db=x;if(!db){fail();return}
+ db.collection('sales').onSnapshot(q=>{sales=q.docs.map(d=>d.data()).sort((a,b)=>b.ts-a.ts);draw()},fail);
+ db.doc('days/'+day()).onSnapshot(d=>{open=d.exists?d.data():null;draw()},fail);
+});
+function cell(tr,v){const td=tr.insertCell();td.append(v);return td}
+function btn(t,f){const b=document.createElement('button');b.textContent=t;b.onclick=f;return b}
+const sum=a=>a.reduce((t,s)=>t+s.price,0);
+const total=s=>sum(s.items);
+const item=id=>items.find(i=>i[0]===id);
+const sold=id=>(sales||[]).reduce((n,s)=>n+s.items.filter(i=>i.id===id).length,0)+cart.filter(i=>i.id===id).length;
+function addCart([id,brand,name,color,size,price,n]){
+ if(n-sold(id)<1){$('msg').textContent='Этой вещи нет в остатке.';return}
+ cart.push({id,price,name:`${name}, ${color}, ${size}`});$('msg').textContent='Добавлено: '+name;draw();
+}
+const got=()=>Math.round(Number($('got').value.replace(',','.').trim()||NaN)*100);
+function draw(){
+ const today=(sales||[]).filter(s=>s.day===day()),mine=today.filter(s=>s.user===user);
+ const cash=today.filter(s=>s.pay==='Наличные').reduce((t,s)=>t+total(s),0),all=today.reduce((t,s)=>t+total(s),0);
+ $('date').textContent=new Date().toLocaleDateString('ru-RU')+', '+device;
+ $('mine').textContent=mine.reduce((n,s)=>n+s.items.length,0);$('mySum').textContent=eur(mine.reduce((t,s)=>t+total(s),0));
+ $('card').textContent=eur(all-cash);$('cashS').textContent=eur(cash);$('drawer').textContent=open?eur(open.sum+cash):'—';
+ $('openInfo').textContent=open?`В начале дня ${eur(open.sum)}, считал(а) ${open.user}`:'Сначала пересчитайте кассу.';
+ $('cart').textContent='';
+ cart.forEach((i,x)=>{const p=document.createElement('div');p.className='row';p.append(`${i.name}: ${eur(i.price)}`,btn('Убрать',()=>{cart.splice(x,1);draw()}));$('cart').append(p)});
+ if(cart.length){const b=document.createElement('b');b.textContent='Итого: '+eur(sum(cart));$('cart').append(b)}
+ const diff=got()-sum(cart);
+ $('change').textContent=!$('got').value||!cart.length?'':diff<0?'Не хватает '+eur(-diff):'Сдача '+eur(diff);
+ $('payCard').disabled=$('payCash').disabled=busy;
+ const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+ $('stock').textContent='';
+ items.forEach(it=>{
+  const [id,brand,name,color,size,price,n]=it,text=[brand,name,color,size,codes[id]].join(' ').toLowerCase();
+  if(!words.every(w=>/^(s|m|l|xl|2xl|3xl)$/.test(w)?w===size.toLowerCase():text.includes(w)))return;
+  const left=n-sold(id),tr=$('stock').insertRow();
+  [name+' ('+brand+')',color,size,eur(price),left].forEach(v=>cell(tr,v));
+  const b=btn('В корзину',()=>addCart(it));b.disabled=left<1;cell(tr,b);
+ });
+ $('sales').textContent='';
+ today.forEach(s=>{const tr=$('sales').insertRow();
+  [s.time,`${s.user}, ${s.src}`,s.items.map(i=>i.name).join('; '),s.pay,eur(total(s))].forEach(v=>cell(tr,v));
+  const del=btn('Отменить',()=>{if(del.textContent==='Отменить'){del.textContent='Точно отменить?';return}db.doc('sales/'+s.ts).delete().catch(fail)});
+  const pdf=btn('Чек PDF',()=>receipt(s,pdf));cell(tr,pdf).append(' ',del)});
+}
+async function sell(pay){
+ const why=!cart.length?'Корзина пустая. Сначала добавьте вещь.':!db?'Общая база недоступна. Обновите страницу и проверьте, что вы вошли в Claude.':pay==='Наличные'&&!(got()>=sum(cart))?'Впишите, сколько получили наличными (не меньше '+eur(sum(cart))+').':'';
+ if(why){$('msg').textContent=why;$('msg').scrollIntoView({block:'center'});return}
+ const d=new Date(),ts=Date.now();
+ const s={ts,user,src:device,pay,got:pay==='Наличные'?got():0,day:day(),time:`${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  nr:`${day().replaceAll('-','')}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`,items:cart,buyer:['bn','br','ba','bc'].map(i=>$(i).value)};
+ busy=true;draw();
+ try{$('msg').textContent='Сохраняю…';await db.doc('sales/'+ts).set(s);cart=[];['bn','br','ba','bc','got'].forEach(i=>$(i).value='');$('msg').textContent='Продажа сохранена. Чек можно скачать в списке продаж.'}catch(e){$('msg').textContent='Не сохранилось: '+(e.code||e.message||'неизвестная ошибка')}
+ busy=false;draw();
+}
+const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function receipt(s,b){
+ if(!downloads||!window.html2canvas||!window.jspdf){$('msg').textContent='PDF здесь недоступен.';return}
+ const t=total(s),net=Math.round(t/1.24),date=esc(s.day.split('-').reverse().join('.')),[bn,br,ba,bc]=s.buyer.map(esc);
+ $('paper').innerHTML=`<p><b>NÄIDIS / демо, не настоящий счёт</b></p><h3><span>Merkü OÜ</span><span>ARVE</span></h3>
+<p><b>Kauplus Cipo &amp; Baxx, Geographical Norway</b><br>Reg.nr: 16497132<br>Aadress: Pärnu mnt 558A, Laagri, 76403<br>E-post: tonis@teksabaar.ee<br>https://www.teksabaar.ee | Tel: 53010011</p>
+<p>Arve nr: <b>${esc(s.nr)}</b><br>Kuupäev: ${date}<br>Maksetähtaeg: ${date}</p>
+<p><b>MAKSJA / OSTJA</b><br>Firma nimi: ${bn}<br>Reg.kood / Isikukood: ${br}<br>Aadress: ${ba}<br>Telefon / E-post: ${bc}</p>
+<p><b>PANGAREKVISIIDID (MÜÜJA)</b><br>Saaja: Merkü OÜ<br>Pank: LHV Pank<br>IBAN: EE62 7700 7710 0799 3012<br>Selgitus: Arve nr</p>
+<table><tr><th>#</th><th>Toote kirjeldus</th><th>Kogus</th><th>Summa</th></tr>${s.items.map((i,x)=>`<tr><td>${x+1}</td><td>${esc(i.name)}</td><td>1</td><td>${eur(i.price)}</td></tr>`).join('')}</table>
+<p>Summa ilma KM-ta: ${eur(net)}<br>Käibemaks (24%): ${eur(t-net)}<br><b>KOKKU TASUDA: ${eur(t)}</b></p>
+<p>${s.pay==='Наличные'?`tasutud sularahas<br>Saadud: ${eur(s.got)}, tagasi: ${eur(s.got-t)}`:'tasutud kaardiga'}</p>
+<p>Arve väljastaja (nimi): ${esc(s.user)}<br><br>Kinnitus / Allkiri: ____________</p>`;
+ try{
+  const c=await html2canvas($('paper'),{scale:2,backgroundColor:'#ffffff'});
+  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),k=Math.min(190/c.width,277/c.height);
+  doc.addImage(c.toDataURL('image/jpeg',.92),'JPEG',10,10,c.width*k,c.height*k);
+  await downloads.save({filename:`arve-${s.nr}.pdf`,data:doc.output('blob')});
+ }catch(e){b.textContent='Не получилось, ещё раз'}
+}
+$('payCard').onclick=()=>sell('Карта');$('payCash').onclick=()=>sell('Наличные');$('got').oninput=draw;
+$('scan').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ if(!sample){$('msg').textContent='ИИ здесь недоступен. Найдите вещь на складе.';return}
+ $('found').textContent='';$('msg').textContent='ИИ читает бирку…';
+ try{
+  const t=await sample.json('На фото бирка одежды. Прочитай белую этикетку. Ответь только JSON: {"name":"","color":"","size":""}. Если поле не читается, оставь пустым. Не угадывай.',{images:f});
+  const up=v=>String(v||'').toUpperCase().trim(),name=up(t.name),color=up(t.color),size=up(t.size).split('/')[0].replace('XXXL','3XL').replace('XXL','2XL');
+  $('msg').textContent=`ИИ прочитал: ${name||'?'}, ${color||'?'}, ${size||'?'}`;
+  const hits=items.filter(i=>name.split(/\s+/).includes(up(i[2]).split(' ')[0])&&(!color||color===up(i[3]))&&(!size||size===i[4]));
+  if(!hits.length)$('msg').textContent+='. Такой вещи на складе нет.';
+  hits.forEach(i=>$('found').append(btn(`Добавить: ${i[2]}, ${i[3]}, ${i[4]}`,()=>{$('found').textContent='';addCart(i)})));
+ }catch(x){$('msg').textContent='ИИ не смог прочитать фото. Снимите ближе.'}
+};
+coins.forEach(v=>{const l=document.createElement('label');l.textContent=v>=1?v+' €':Math.round(v*100)+' с';const i=document.createElement('input');i.type='number';i.min=0;i.step=1;i.dataset.v=v;l.append(i);$('coins').append(l)});
+$('saveOpen').onclick=()=>{
+ const sum=[...$('coins').querySelectorAll('input')].reduce((t,i)=>t+Math.round(i.dataset.v*100)*Math.max(0,Math.floor(Number(i.value)||0)),0);
+ if(!db){$('openInfo').textContent='Нет связи с общей базой.';return}
+ db.doc('days/'+day()).set({sum,user}).catch(()=>{$('openInfo').textContent='Не сохранилось.'});
+};
+async function hash(t){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(h)].join('.')}
+$('enter').onclick=async()=>{
+ const n=$('name').value.trim(),p=$('pass').value;
+ if(!n||p.length<4){$('err').textContent='Введите имя и пароль не короче 4 символов.';return}
+ const users=load('users',{}),h=await hash(n.toLowerCase()+':'+p),k=n.toLowerCase();
+ if(users[k]&&users[k]!==h){$('err').textContent='Неверный пароль для этого имени.';return}
+ users[k]=h;save('users',users);user=n;$('pass').value='';
+ $('hello').textContent='Продавец: '+n;$('login').hidden=true;$('app').hidden=false;draw();
+};
+$('pass').onkeydown=e=>{if(e.key==='Enter')$('enter').click()};
+$('out').onclick=()=>{user='';$('app').hidden=true;$('login').hidden=false};
+$('q').oninput=draw;
+const parts=[...document.querySelectorAll('#app section')],stats=document.querySelector('.stats');
+const nav=document.createElement('nav');nav.id='nav';$('app').append(nav);
+function tab(n){[...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===n));parts.forEach((s,i)=>s.classList.toggle('on',[1,2,3,0][n]===i));stats.classList.toggle('on',n===3);scrollTo(0,0)}
+['Продажа','Склад','Чеки','Касса'].forEach((t,n)=>nav.append(btn(t,()=>tab(n))));tab(0);
+const sw=btn('',()=>view(!document.body.classList.contains('phone')));$('out').before(sw);
+function view(phone){document.body.classList.toggle('phone',phone);sw.textContent=phone?'Вид для компьютера':'Вид для телефона'}
+view(device==='Телефон'||innerWidth<700);
+const box=document.createElement('div');box.id='admin';box.hidden=true;$('app').append(box);
+box.innerHTML=`<div id="lock"><h2>Вход управляющего</h2><div class="row"><input id="ap" type="password" placeholder="Пароль управляющего"><button class="main" id="ago">Открыть</button></div><p id="am" role="status">Первый пароль задаёт владелец страницы, не короче 6 символов.</p></div>
+<div id="panel" hidden><h2>Панель управляющего</h2><div class="row"><input id="ad" type="date"><button id="aall">За всё время</button><button id="csv">Скачать таблицу CSV</button></div><p id="atot"></p>
+<h2>Сотрудники</h2><table><tbody id="staff"></tbody></table><h2>Продажи</h2><table><tbody id="alog"></tbody></table><h2>Что продаётся лучше</h2><table><tbody id="top"></tbody></table><h2>Заканчивается (остаток 0 или 1)</h2><table><tbody id="low"></tbody></table></div>`;
+$('ad').value=day();
+let unlocked=false,who='';
+const chosen=()=>(sales||[]).filter(s=>!$('ad').value||s.day===$('ad').value);
+function row(id,vals){const tr=$(id).insertRow();vals.forEach(v=>cell(tr,v));return tr}
+function admin(){
+ if(!unlocked)return;
+ const list=chosen(),cashOf=a=>a.filter(s=>s.pay==='Наличные').reduce((t,s)=>t+total(s),0),all=a=>a.reduce((t,s)=>t+total(s),0),qty=a=>a.reduce((n,s)=>n+s.items.length,0);
+ const text=a=>[`Вещей: ${qty(a)}`,`Сумма: ${eur(all(a))}`,`Карты: ${eur(all(a)-cashOf(a))}`,`Наличные: ${eur(cashOf(a))}`];
+ ['staff','alog','top','low'].forEach(i=>$(i).textContent='');
+ $('atot').textContent=text(list).join(' · ');
+ const names=[...new Set((sales||[]).map(s=>s.user))];
+ names.forEach(n=>{const mine=list.filter(s=>s.user===n),tr=row('staff',[n,...text(mine)]);cell(tr,btn(who===n?'Все продажи':'Показать продажи',()=>{who=who===n?'':n;admin()}))});
+ if(!names.length)row('staff',['Продаж пока нет']);
+ list.filter(s=>!who||s.user===who).forEach(s=>{const tr=row('alog',[`${s.day} ${s.time}`,`${s.user}, ${s.src}`,s.items.map(i=>i.name).join('; '),s.pay,eur(total(s))]);const p=btn('Чек PDF',()=>receipt(s,p));cell(tr,p)});
+ const count={};list.forEach(s=>s.items.forEach(i=>count[i.name]=(count[i.name]||0)+1));
+ Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,5).forEach(([n,c])=>row('top',[n,c+' шт.']));
+ items.forEach(([id,,name,color,size,,n])=>{const left=n-(sales||[]).reduce((t,s)=>t+s.items.filter(i=>i.id===id).length,0);if(left<2)row('low',[`${name}, ${color}, ${size}`,'остаток '+left])});
+}
+const baseDraw=draw;draw=()=>{baseDraw();admin()};
+function lock(){unlocked=false;who='';$('panel').hidden=true;$('lock').hidden=false;$('ap').value=''}
+const ab=btn('Админ',()=>{const on=!document.body.classList.contains('adm');document.body.classList.toggle('adm',on);box.hidden=!on;ab.textContent=on?'Назад к кассе':'Админ';lock()});
+$('out').before(ab);
+$('out').addEventListener('click',()=>{document.body.classList.remove('adm');box.hidden=true;ab.textContent='Админ';lock()});
+$('ago').onclick=async()=>{
+ const p=$('ap').value;
+ if(!db){$('am').textContent='Общая база недоступна.';return}
+ if(p.length<6){$('am').textContent='Пароль не короче 6 символов.';return}
+ try{
+  const h=await hash('admin:'+p),ref=db.doc('admin/pass'),d=await ref.get();
+  if(!d.exists)await ref.set({h});else if(d.data().h!==h){$('am').textContent='Неверный пароль.';return}
+  unlocked=true;$('lock').hidden=true;$('panel').hidden=false;admin();
+ }catch(e){$('am').textContent='Не получилось. Первый пароль может задать только владелец страницы.'}
+};
+$('ad').onchange=admin;$('aall').onclick=()=>{$('ad').value='';admin()};
+$('csv').onclick=async()=>{
+ if(!downloads){$('atot').textContent='Скачивание здесь недоступно.';return}
+ const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+ const lines=[['Дата','Время','Продавец','Откуда','Товары','Оплата','Сумма'],...chosen().map(s=>[s.day,s.time,s.user,s.src,s.items.map(i=>i.name).join('; '),s.pay,(total(s)/100).toFixed(2).replace('.',',')])];
+ try{await downloads.save({filename:`prodazhi-${$('ad').value||'vse'}.csv`,data:'\ufeff'+lines.map(l=>l.map(q).join(';')).join('\r\n')})}catch(e){}
+};
+</script>
+</body>
+</html>
